@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>Marine Monitor Pro | نظام مراقبة المحرك</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root {
+            --bg: #06090f;
+            --sidebar-bg: #0f141e;
+            --card-bg: #161c27;
+            --accent: #00d2ff;
+            --danger: #ff4b2b;
+            --text-color: #e2e8f0;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text-color);
+            margin: 0;
+            display: flex;
+            height: 100vh;
+            overflow: hidden; /* لمنع الزحمة والسكرول غير المطلوب */
+        }
+
+        /* القائمة الجانبية - للتحكم فقط */
+        .sidebar {
+            width: 280px;
+            background: var(--sidebar-bg);
+            padding: 20px;
+            border-left: 1px solid #2d3748;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            box-shadow: 5px 0 15px rgba(0,0,0,0.5);
+        }
+
+        .sidebar h2 { color: var(--accent); font-size: 1.2rem; border-bottom: 1px solid #2d3748; padding-bottom: 10px; margin-bottom: 10px; }
+
+        .input-group { display: flex; flex-direction: column; gap: 5px; }
+        
+        label { font-size: 0.85rem; color: #94a3b8; }
+
+        input {
+            background: #06090f;
+            border: 1px solid #2d3748;
+            color: white;
+            padding: 10px;
+            border-radius: 8px;
+            outline: none;
+        }
+
+        button {
+            background: var(--accent);
+            color: #000;
+            border: none;
+            padding: 12px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        button:hover { transform: scale(1.02); filter: brightness(1.1); }
+
+        /* منطقة العرض الرئيسية - للبيانات فقط */
+        .main-content {
+            flex-grow: 1;
+            padding: 25px;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr); /* تقسيم الشاشة لـ 3 أعمدة */
+            grid-template-rows: auto 1fr auto; /* صف للكروت، صف للرسم البياني، صف للسجلات */
+            gap: 20px;
+        }
+
+        /* الكروت */
+        .card {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 15px;
+            text-align: center;
+            border: 1px solid #2d3748;
+            position: relative;
+        }
+
+        .card i { font-size: 1.5rem; color: var(--accent); margin-bottom: 10px; }
+        .val { font-size: 2.5rem; font-weight: bold; display: block; margin: 10px 0; }
+        .unit { color: #64748b; font-size: 0.9rem; }
+
+        /* الرسم البياني */
+        .chart-container {
+            grid-column: span 3; /* يمتد على عرض الثلاث أعمدة */
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 15px;
+            border: 1px solid #2d3748;
+        }
+
+        /* سجل التنبيهات */
+        .logs {
+            grid-column: span 3;
+            background: #000;
+            height: 120px;
+            border-radius: 10px;
+            padding: 15px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 0.85rem;
+            color: #4ade80;
+            border: 1px solid #1e293b;
+        }
+
+        /* تأثيرات التحذير */
+        .warning { color: var(--danger) !important; animation: pulse 1s infinite; }
+        @keyframes pulse { 50% { opacity: 0.5; } }
+
+    </style>
+</head>
+<body>
+
+<aside class="sidebar">
+    <h2><i class="fas fa-ship"></i> رادار المحرك</h2>
+    <div class="input-group">
+        <label>سرعة الدوران (RPM)</label>
+        <input type="number" id="in_rpm" value="0">
+    </div>
+    <div class="input-group">
+        <label>درجة الحرارة (°C)</label>
+        <input type="number" id="in_temp" value="0">
+    </div>
+    <div class="input-group">
+        <label>الضغط (Bar)</label>
+        <input type="number" id="in_press" value="0">
+    </div>
+    <button onclick="manualUpdate()">تحديث يدوي</button>
+    <button onclick="startDemo()" style="background: transparent; color: var(--accent); border: 1px solid var(--accent); margin-top: 20px;">نمط المحاكاة التلقائية 🤖</button>
+</aside>
+
+<main class="main-content">
+    <div class="card">
+        <i class="fas fa-tachometer-alt"></i>
+        <span class="unit">معدل الدوران</span>
+        <div class="val" id="val_rpm">0</div>
+        <span class="unit">RPM</span>
+    </div>
+
+    <div class="card">
+        <i class="fas fa-thermometer-half"></i>
+        <span class="unit">درجة الحرارة</span>
+        <div class="val" id="val_temp">0</div>
+        <span class="unit">°C</span>
+    </div>
+
+    <div class="card">
+        <i class="fas fa-oil-can"></i>
+        <span class="unit">ضغط الزيت</span>
+        <div class="val" id="val_press">0</div>
+        <span class="unit">Bar</span>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="liveChart"></canvas>
+    </div>
+
+    <div class="logs" id="logBox">
+        > النظام جاهز.. في انتظار البيانات...
+    </div>
+</main>
+
+<script>
+    // 1. إعداد الرسم البياني
+    const ctx = document.getElementById('liveChart').getContext('2d');
+    let chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'أداء RPM المباشر',
+                data: [],
+                borderColor: '#00d2ff',
+                backgroundColor: 'rgba(0, 210, 255, 0.05)',
+                fill: true,
+                tension: 0.4
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: { display: false },
+                y: { grid: { color: '#1e293b' }, ticks: { color: '#64748b' } }
+            },
+            plugins: { legend: { display: false } }
+        }
+    });
+
+    // 2. تحديث البيانات
+    function manualUpdate() {
+        const rpm = document.getElementById('in_rpm').value;
+        const temp = document.getElementById('in_temp').value;
+        const press = document.getElementById('in_press').value;
+        refreshUI(rpm, temp, press);
+    }
+
+    function refreshUI(rpm, temp, press) {
+        // تحديث الأرقام
+        document.getElementById('val_rpm').innerText = rpm;
+        document.getElementById('val_temp').innerText = temp;
+        document.getElementById('val_press').innerText = press;
+
+        // فحص التحذيرات
+        checkDanger('val_temp', temp, 95);
+        checkDanger('val_rpm', rpm, 5000);
+        checkDanger('val_press', press, 25, true); // الضغط خطر لو نزل تحت 25
+
+        // تحديث الرسم البياني
+        if(chart.data.labels.length > 15) { chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+        chart.data.labels.push("");
+        chart.data.datasets[0].data.push(rpm);
+        chart.update();
+
+        // سجل الأحداث
+        const log = document.getElementById('logBox');
+        const time = new Date().toLocaleTimeString();
+        log.innerHTML = `<div>[${time}] استلام بيانات: RPM(${rpm}) TEMP(${temp}) PRESS(${press})</div>` + log.innerHTML;
+    }
+
+    function checkDanger(id, val, limit, lowerThan = false) {
+        const el = document.getElementById(id);
+        const isDanger = lowerThan ? val < limit : val > limit;
+        if(isDanger && val != 0) el.classList.add('warning');
+        else el.classList.remove('warning');
+    }
+
+    // 3. المحاكاة التلقائية
+    function startDemo() {
+        setInterval(() => {
+            const rpm = Math.floor(Math.random() * 6000);
+            const temp = (Math.random() * 30 + 70).toFixed(1);
+            const press = (Math.random() * 40 + 10).toFixed(1);
+            refreshUI(rpm, temp, press);
+        }, 2000);
+    }
+</script>
+
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>نظام مراقبة المحرك - النسخة التشغيلية</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --bg: #0a0e17; --card: #161c27; --accent: #00d2ff; --danger: #ff4b2b; }
+        body { font-family: sans-serif; background: var(--bg); color: white; display: flex; height: 100vh; margin: 0; }
+        
+        /* القائمة الجانبية */
+        .sidebar { width: 300px; background: #0f141e; padding: 25px; border-left: 1px solid #2d3748; display: flex; flex-direction: column; gap: 15px; }
+        input { background: #05070a; border: 1px solid #2d3748; color: white; padding: 12px; border-radius: 8px; }
+        button { background: var(--accent); color: black; border: none; padding: 12px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        
+        /* منطقة العرض */
+        .display { flex-grow: 1; padding: 30px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: auto 1fr; gap: 20px; }
+        .stat-card { background: var(--card); padding: 20px; border-radius: 15px; text-align: center; border: 1px solid #2d3748; }
+        .stat-card h3 { color: var(--accent); margin: 0; font-size: 0.9rem; }
+        .val { font-size: 2.5rem; font-weight: bold; margin: 10px 0; }
+        
+        .chart-container { grid-column: span 3; background: var(--card); border-radius: 15px; padding: 20px; height: 300px; }
+        .warning { color: var(--danger) !important; animation: flash 1s infinite; }
+        @keyframes flash { 50% { opacity: 0.5; } }
+    </style>
+</head>
+<body>
+
+<div class="sidebar">
+    <h2>لوحة التحكم</h2>
+    <label>الدوران (RPM)</label>
+    <input type="number" id="inputRPM" placeholder="مثلاً 3000">
+    <label>الحرارة (°C)</label>
+    <input type="number" id="inputTemp" placeholder="مثلاً 80">
+    <label>الضغط (Bar)</label>
+    <input type="number" id="inputPress" placeholder="مثلاً 40">
+    
+    <button onclick="runAnalysis()">تحديث البيانات والتحليل</button>
+    <button onclick="autoPilot()" style="background:none; color:var(--accent); border:1px solid var(--accent); margin-top:10px;">تشغيل تجريبي تلقائي</button>
+</div>
+
+<div class="display">
+    <div class="stat-card">
+        <h3><i class="fas fa-tachometer-alt"></i> سرعة الدوران</h3>
+        <div class="val" id="showRPM">0</div>
+        <span>RPM</span>
+    </div>
+    <div class="stat-card">
+        <h3><i class="fas fa-thermometer-high"></i> الحرارة</h3>
+        <div class="val" id="showTemp">0</div>
+        <span>°C</span>
+    </div>
+    <div class="stat-card">
+        <h3><i class="fas fa-oil-can"></i> الضغط</h3>
+        <div class="val" id="showPress">0</div>
+        <span>Bar</span>
+    </div>
+
+    <div class="chart-container">
+        <canvas id="myChart"></canvas>
+    </div>
+</div>
+
+<script>
+    // إعداد الرسم البياني
+    const ctx = document.getElementById('myChart').getContext('2d');
+    let chart = new Chart(ctx, {
+        type: 'line',
+        data: { labels: [], datasets: [{ label: 'أداء المحرك', data: [], borderColor: '#00d2ff', tension: 0.4 }] },
+        options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    // الدالة اللي بتشغل "التكة"
+    function runAnalysis() {
+        // 1. سحب الأرقام من المربعات
+        const r = document.getElementById('inputRPM').value || 0;
+        const t = document.getElementById('inputTemp').value || 0;
+        const p = document.getElementById('inputPress').value || 0;
+
+        // 2. عرضهم في العدادات الكبيرة
+        document.getElementById('showRPM').innerText = r;
+        document.getElementById('showTemp').innerText = t;
+        document.getElementById('showPress').innerText = p;
+
+        // 3. فحص الخطر (لون أحمر لو الحرارة > 90)
+        if(t > 90) document.getElementById('showTemp').classList.add('warning');
+        else document.getElementById('showTemp').classList.remove('warning');
+
+        // 4. تحديث الرسم البياني
+        if(chart.data.labels.length > 10) { chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+        chart.data.labels.push("");
+        chart.data.datasets[0].data.push(r);
+        chart.update();
+    }
+
+    function autoPilot() {
+        setInterval(() => {
+            document.getElementById('inputRPM').value = Math.floor(Math.random() * 5000);
+            document.getElementById('inputTemp').value = Math.floor(Math.random() * 40 + 60);
+            document.getElementById('inputPress').value = Math.floor(Math.random() * 50);
+            runAnalysis();
+        }, 2000);
+    }
+</script>
+
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>Marine Engine Monitor | نظام تحليل المحرك</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --bg: #05080a; --card: #0f172a; --accent: #00f2fe; --danger: #ff003c; --success: #00f5a0; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: var(--bg); color: white; margin: 0; display: flex; height: 100vh; overflow: hidden; }
+        
+        /* الجنب اليمين - لوحة التحكم */
+        .control-panel { width: 320px; background: var(--card); padding: 25px; border-left: 2px solid #1e293b; display: flex; flex-direction: column; gap: 15px; }
+        .control-panel h2 { color: var(--accent); font-size: 1.3rem; margin-bottom: 10px; border-bottom: 1px solid #334155; padding-bottom: 10px; }
+        .input-box { display: flex; flex-direction: column; gap: 5px; }
+        label { font-size: 0.85rem; color: #94a3b8; }
+        input { background: #020617; border: 1px solid #334155; color: white; padding: 12px; border-radius: 10px; font-size: 1rem; outline: none; transition: 0.3s; }
+        input:focus { border-color: var(--accent); box-shadow: 0 0 10px rgba(0, 242, 254, 0.2); }
+        
+        button { border: none; padding: 15px; border-radius: 10px; font-weight: bold; cursor: pointer; transition: 0.3s; font-size: 0.95rem; }
+        .btn-update { background: var(--accent); color: #000; }
+        .btn-auto { background: transparent; color: var(--accent); border: 1px solid var(--accent); margin-top: 10px; }
+        button:hover { transform: translateY(-2px); filter: brightness(1.2); }
+
+        /* منطقة العرض الرئيسية */
+        .dashboard { flex-grow: 1; padding: 30px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: auto 1fr auto; gap: 20px; }
+        
+        .stat-card { background: var(--card); padding: 20px; border-radius: 20px; border: 1px solid #1e293b; text-align: center; position: relative; overflow: hidden; }
+        .stat-card i { font-size: 1.5rem; color: var(--accent); opacity: 0.5; position: absolute; top: 15px; right: 15px; }
+        .stat-label { font-size: 0.9rem; color: #94a3b8; display: block; }
+        .stat-value { font-size: 3rem; font-weight: 800; margin: 10px 0; font-family: 'Courier New', monospace; }
+        
+        /* حالة النظام - المربع الذكي */
+        .status-box { grid-column: span 3; background: rgba(0,0,0,0.3); padding: 15px; border-radius: 12px; border-right: 5px solid var(--success); display: flex; align-items: center; gap: 15px; }
+        .status-text { font-weight: bold; font-size: 1.1rem; }
+
+        .chart-area { grid-column: span 3; background: var(--card); border-radius: 20px; padding: 20px; border: 1px solid #1e293b; height: 300px; }
+        
+        /* التحذيرات */
+        .danger-alert { color: var(--danger) !important; text-shadow: 0 0 20px var(--danger); animation: blink 0.8s infinite; }
+        @keyframes blink { 50% { opacity: 0.4; } }
+    </style>
+</head>
+<body>
+
+    <div class="control-panel">
+        <h2><i class="fas fa-cogs"></i> لوحة التحكم</h2>
+        <div class="input-box">
+            <label>سرعة المحرك (RPM)</label>
+            <input type="number" id="in_rpm" placeholder="مثلاً: 3500">
+        </div>
+        <div class="input-box">
+            <label>الحرارة (°C)</label>
+            <input type="number" id="in_temp" placeholder="مثلاً: 85">
+        </div>
+        <div class="input-box">
+            <label>الضغط (Bar)</label>
+            <input type="number" id="in_press" placeholder="مثلاً: 45">
+        </div>
+        
+        <button class="btn-update" onclick="runAnalysis()">تحديث وتحليل فوري ⚡</button>
+        <button class="btn-auto" onclick="toggleAuto()">نمط المحاكاة التلقائي 🤖</button>
+        
+        <div style="margin-top:auto; font-size: 0.8rem; color: #475569;">
+            * نظام مراقبة المحرك البحري v5.0
+        </div>
+    </div>
+
+    <div class="dashboard">
+        <div class="stat-card">
+            <i class="fas fa-tachometer-alt"></i>
+            <span class="stat-label">الدوران</span>
+            <div class="stat-value" id="val_rpm">0000</div>
+            <span style="color:var(--accent)">RPM</span>
+        </div>
+        <div class="stat-card">
+            <i class="fas fa-thermometer-half"></i>
+            <span class="stat-label">الحرارة</span>
+            <div class="stat-value" id="val_temp">00.0</div>
+            <span style="color:var(--accent)">°C</span>
+        </div>
+        <div class="stat-card">
+            <i class="fas fa-oil-can"></i>
+            <span class="stat-label">الضغط</span>
+            <div class="stat-value" id="val_press">00.0</div>
+            <span style="color:var(--accent)">Bar</span>
+        </div>
+
+        <div class="status-box" id="statusBox">
+            <i class="fas fa-check-circle" id="statusIcon" style="color:var(--success); font-size: 1.5rem;"></i>
+            <div class="status-text" id="statusText">النظام متصل.. بانتظار البيانات</div>
+        </div>
+
+        <div class="chart-area">
+            <canvas id="engineChart"></canvas>
+        </div>
+    </div>
+
+<script>
+    // 1. إعداد الرسم البياني
+    const ctx = document.getElementById('engineChart').getContext('2d');
+    let engineChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'أداء RPM',
+                data: [],
+                borderColor: '#00f2fe',
+                borderWidth: 3,
+                tension: 0.4,
+                fill: true,
+                backgroundColor: 'rgba(0, 242, 254, 0.1)'
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                x: { display: false },
+                y: { grid: { color: '#1e293b' }, ticks: { color: '#94a3b8' } }
+            },
+            plugins: { legend: { display: false } }
+        }
+    });
+
+    // 2. وظيفة التحليل والتحديث
+    function runAnalysis() {
+        const rpm = parseFloat(document.getElementById('in_rpm').value) || 0;
+        const temp = parseFloat(document.getElementById('in_temp').value) || 0;
+        const press = parseFloat(document.getElementById('in_press').value) || 0;
+
+        // تحديث الأرقام على الشاشة
+        document.getElementById('val_rpm').innerText = rpm;
+        document.getElementById('val_temp').innerText = temp.toFixed(1);
+        document.getElementById('val_press').innerText = press.toFixed(1);
+
+        // نظام الإنذار الذكي
+        let statusMsg = "جميع الأنظمة تعمل بشكل طبيعي ✅";
+        let statusColor = "#00f5a0";
+        let isDanger = false;
+
+        if(temp > 95) {
+            statusMsg = "تحذير: ارتفاع شديد في الحرارة! افحص التبريد 🚨";
+            statusColor = "#ff003c";
+            document.getElementById('val_temp').classList.add('danger-alert');
+            isDanger = true;
+        } else {
+            document.getElementById('val_temp').classList.remove('danger-alert');
+        }
+
+        if(rpm > 5500) {
+            statusMsg = "خطر: سرعة الدوران تجاوزت الحد المسموح! ⚠️";
+            statusColor = "#ff003c";
+            document.getElementById('val_rpm').classList.add('danger-alert');
+            isDanger = true;
+        } else {
+            document.getElementById('val_rpm').classList.remove('danger-alert');
+        }
+
+        // تحديث مربع الحالة
+        const sBox = document.getElementById('statusBox');
+        sBox.style.borderColor = statusColor;
+        document.getElementById('statusText').innerText = statusMsg;
+        document.getElementById('statusText').style.color = statusColor;
+        document.getElementById('statusIcon').style.color = statusColor;
+
+        // تحديث الرسم البياني
+        if(engineChart.data.labels.length > 20) {
+            engineChart.data.labels.shift();
+            engineChart.data.datasets[0].data.shift();
+        }
+        engineChart.data.labels.push("");
+        engineChart.data.datasets[0].data.push(rpm);
+        engineChart.update();
+    }
+
+    // 3. نمط المحاكاة التلقائي
+    let autoTimer = null;
+    function toggleAuto() {
+        if(autoTimer) {
+            clearInterval(autoTimer);
+            autoTimer = null;
+            document.querySelector('.btn-auto').innerText = "تشغيل تجريبي تلقائي 🤖";
+        } else {
+            document.querySelector('.btn-auto').innerText = "إيقاف المحاكاة ⏹️";
+            autoTimer = setInterval(() => {
+                document.getElementById('in_rpm').value = Math.floor(Math.random() * 6000);
+                document.getElementById('in_temp').value = (Math.random() * 40 + 60).toFixed(1);
+                document.getElementById('in_press').value = (Math.random() * 20 + 30).toFixed(1);
+                runAnalysis();
+            }, 1500);
+        }
+    }
+<script>
+    // 1. إعداد الرسم البياني (Chart)
+    const ctx = document.getElementById('engineChart').getContext('2d');
+    let engineChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'أداء RPM',
+                data: [],
+                borderColor: '#00f2fe',
+                tension: 0.4,
+                fill: true,
+                backgroundColor: 'rgba(0, 242, 254, 0.1)'
+            }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    // 2. الدالة اللي بتربط لوحة التحكم بالرادار (أهم جزء)
+    function runAnalysis() {
+        // سحب الأرقام من المربعات اللي في لوحة التحكم (اليمين)
+        const rpmVal = document.getElementById('in_rpm').value;
+        const tempVal = document.getElementById('in_temp').value;
+        const pressVal = document.getElementById('in_press').value;
+
+        // التحقق إن المربعات مش فاضية
+        if (rpmVal === "" || tempVal === "" || pressVal === "") {
+            alert("يا بطل، دخل الأرقام الأول في لوحة التحكم!");
+            return;
+        }
+
+        // تحديث أرقام الرادار (الشاشة الكبيرة) فوراً
+        document.getElementById('val_rpm').innerText = rpmVal;
+        document.getElementById('val_temp').innerText = tempVal;
+        document.getElementById('val_press').innerText = pressVal;
+
+        // تحديث الرسم البياني بنقطة جديدة
+        if(engineChart.data.labels.length > 15) {
+            engineChart.data.labels.shift();
+            engineChart.data.datasets[0].data.shift();
+        }
+        engineChart.data.labels.push("");
+        engineChart.data.datasets[0].data.push(rpmVal);
+        engineChart.update();
+
+        // نظام الإنذار (لو الحرارة عالية)
+        const statusText = document.getElementById('statusText');
+        if (tempVal > 95) {
+            statusText.innerText = "🚨 خطر: الحرارة مرتفعة جداً!";
+            statusText.style.color = "#ff003c";
+        } else {
+            statusText.innerText = "✅ النظام يعمل بشكل مستقر";
+            statusText.style.color = "#00f5a0";
+        }
+    }
+</script>
